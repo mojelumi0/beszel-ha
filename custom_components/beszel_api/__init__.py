@@ -28,6 +28,11 @@ from .const import (
     LOGGER,
 )
 
+try:
+    from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
+except ImportError:  # Home Assistant before 2026.12
+    UpdateFailedUnreachable = UpdateFailed
+
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.UPDATE]
 
 
@@ -168,7 +173,7 @@ async def async_setup_entry(hass, entry: ConfigEntry) -> bool:
         except BeszelInvalidAuth as err:
             raise ConfigEntryAuthFailed("Beszel authentication failed") from err
         except BeszelCannotConnect as err:
-            raise UpdateFailed("Unable to connect to the Beszel Hub") from err
+            raise UpdateFailedUnreachable("Unable to connect to the Beszel Hub") from err
         except BeszelApiError as err:
             raise UpdateFailed(f"Beszel API error: {err}") from err
         except Exception as err:
@@ -181,7 +186,7 @@ async def async_setup_entry(hass, entry: ConfigEntry) -> bool:
         except BeszelInvalidAuth as err:
             raise ConfigEntryAuthFailed("Beszel authentication failed") from err
         except BeszelCannotConnect as err:
-            raise UpdateFailed("Unable to connect to the Beszel Hub") from err
+            raise UpdateFailedUnreachable("Unable to connect to the Beszel Hub") from err
         except BeszelApiError as err:
             raise UpdateFailed(f"Unable to fetch Beszel Hub information: {err}") from err
         except Exception as err:
