@@ -6,7 +6,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.beszel_api import _filter_systems, async_setup_entry
+from custom_components.beszel_api import (
+    _filter_systems,
+    async_remove_config_entry_device,
+    async_setup_entry,
+)
+from custom_components.beszel_api.api import BeszelCannotConnect, BeszelInvalidAuth
 from custom_components.beszel_api.config_flow import BeszelConfigFlow, BeszelOptionsFlow
 from custom_components.beszel_api.const import (
     CONF_SYSTEM_IDS,
@@ -235,3 +240,58 @@ def test_system_renames_and_disappearance_preserve_explicit_identity():
     assert _filter_systems([], data) == []
     assert _filter_systems([system], data) == [system]
     assert data[CONF_SYSTEM_IDS] == ["one"]
+
+
+@pytest.mark.parametrize(
+    ("response", "allowed"),
+    [
+        (_systems(), False),  # Offline and deselected, still visible to the user.
+        ([_systems()[0]], True),
+        ([], True),
+        (None, False),
+        ([SimpleNamespace(id=None)], False),
+        (BeszelCannotConnect(), False),
+        (BeszelInvalidAuth(), False),
+    ],
+)
+async def test_manual_removal_checks_unfiltered_inventory(response, allowed):
+    hass = _hass()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={**CONNECTION, CONF_SYSTEM_SELECTION: "selected", CONF_SYSTEM_IDS: ["one"]},
+    )
+    client = MagicMock()
+    if isinstance(response, Exception):
+        client.get_systems.side_effect = response
+    else:
+        client.get_systems.return_value = response
+    coordinator = SimpleNamespace(last_update_success=True)
+    hass.data[DOMAIN] = {
+        entry.entry_id: {"client": client, "coordinator": coordinator}
+    }
+    device = SimpleNamespace(identifiers={(DOMAIN, "two")})
+    assert await async_remove_config_entry_device(hass, entry, device) is allowed
+    client.get_systems.assert_called_once_with()
+
+
+async def test_manual_removal_protects_hub_unknown_devices_and_failed_refresh():
+    hass = _hass()
+    entry = MockConfigEntry(domain=DOMAIN, data=CONNECTION)
+    client = MagicMock()
+    coordinator = SimpleNamespace(last_update_success=True)
+    hass.data[DOMAIN] = {
+        entry.entry_id: {"client": client, "coordinator": coordinator}
+    }
+    for identifiers in (
+        {(DOMAIN, entry.entry_id)},
+        {("other", "two")},
+        {(DOMAIN, "one"), (DOMAIN, "two")},
+    ):
+        device = SimpleNamespace(identifiers=identifiers)
+        assert not await async_remove_config_entry_device(hass, entry, device)
+    device = SimpleNamespace(identifiers={(DOMAIN, "two")})
+    coordinator.last_update_success = False
+    assert not await async_remove_config_entry_device(hass, entry, device)
+    hass.data.clear()
+    assert not await async_remove_config_entry_device(hass, entry, device)
+    client.get_systems.assert_not_called()

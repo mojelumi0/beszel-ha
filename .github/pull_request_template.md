@@ -75,28 +75,6 @@ for dashboard or visual changes. Write "Not applicable" when neither is needed.
 -->
 
 
-## Release Drafter category
-
-<!--
-Select exactly one primary category. This tells maintainers which GitHub label
-to apply before merging so the PR appears in the correct release-notes section.
-
-Contributors do not need permission to manage labels: choose a category here,
-and a maintainer will apply or verify the label shown in backticks.
-
-Accessibility may be added as an additional label, but an accessibility feature
-should normally select the Enhancement category below for the release notes.
--->
-
-- [ ] Enhancement or new feature — `enhancement`
-- [ ] Bug fix — `bug`
-- [ ] Documentation only — `documentation`
-- [ ] Security fix — `security`
-- [ ] Dependency update — `dependencies`
-- [ ] GitHub Actions or CI maintenance — `github_actions`
-- [ ] Release preparation or version-only change — `version_bump`
-- [ ] No release note needed — `skip-changelog`
-
 ## Final checklist
 
 <!--
@@ -110,4 +88,3 @@ change. If an item does not apply, explain why in the relevant section above.
 - [ ] User-facing behavior and configuration changes are documented, or no documentation update is needed.
 - [ ] No credentials, tokens, private URLs, or other sensitive data are included.
 - [ ] The manifest version is unchanged unless this PR is explicitly preparing a release.
-- [ ] I selected one Release Drafter category above.

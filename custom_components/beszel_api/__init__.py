@@ -8,7 +8,9 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -31,6 +33,11 @@ from .const import (
     SYSTEM_SELECTION_ALL,
     SYSTEM_SELECTION_SELECTED,
 )
+
+try:
+    from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
+except ImportError:  # Home Assistant before 2026.12
+    UpdateFailedUnreachable = UpdateFailed
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.UPDATE]
 
@@ -187,7 +194,7 @@ async def async_setup_entry(hass, entry: ConfigEntry) -> bool:
         except BeszelInvalidAuth as err:
             raise ConfigEntryAuthFailed("Beszel authentication failed") from err
         except BeszelCannotConnect as err:
-            raise UpdateFailed("Unable to connect to the Beszel Hub") from err
+            raise UpdateFailedUnreachable("Unable to connect to the Beszel Hub") from err
         except BeszelApiError as err:
             raise UpdateFailed(f"Beszel API error: {err}") from err
         except Exception as err:
@@ -200,7 +207,7 @@ async def async_setup_entry(hass, entry: ConfigEntry) -> bool:
         except BeszelInvalidAuth as err:
             raise ConfigEntryAuthFailed("Beszel authentication failed") from err
         except BeszelCannotConnect as err:
-            raise UpdateFailed("Unable to connect to the Beszel Hub") from err
+            raise UpdateFailedUnreachable("Unable to connect to the Beszel Hub") from err
         except BeszelApiError as err:
             raise UpdateFailed(f"Unable to fetch Beszel Hub information: {err}") from err
         except Exception as err:
@@ -244,6 +251,33 @@ async def async_setup_entry(hass, entry: ConfigEntry) -> bool:
 
     LOGGER.debug("Successfully set up Beszel platforms for entry %s", entry.entry_id)
     return True
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: ConfigEntry, device_entry: DeviceEntry
+) -> bool:
+    """Allow manual removal only after checking the unfiltered Hub inventory."""
+    ids = {value for domain, value in device_entry.identifiers if domain == DOMAIN}
+    if len(ids) != 1 or entry.entry_id in ids or not all(ids):
+        return False
+
+    runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if not runtime or not runtime["coordinator"].last_update_success:
+        return False
+
+    # A missing system in coordinator data could simply be deselected.
+    try:
+        systems = await hass.async_add_executor_job(runtime["client"].get_systems)
+    except BeszelApiError:
+        return False
+
+    if not isinstance(systems, list):
+        return False
+    for system in systems:
+        system_id = getattr(system, "id", None)
+        if not isinstance(system_id, str) or not system_id or system_id in ids:
+            return False
+    return hass.data.get(DOMAIN, {}).get(entry.entry_id) is runtime
 
 
 async def async_unload_entry(hass, entry: ConfigEntry) -> bool:

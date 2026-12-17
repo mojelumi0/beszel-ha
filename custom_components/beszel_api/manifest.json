@@ -4,6 +4,7 @@
   "categories": ["computers_network.monitoring"],
   "codeowners": ["@mojelumi0"],
   "config_flow": true,
+  "connectivity": ["network"],
   "dependencies": [],
   "documentation": "https://github.com/mojelumi0/beszel-ha",
   "iot_class": "local_polling",

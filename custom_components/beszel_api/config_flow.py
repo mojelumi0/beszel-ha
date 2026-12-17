@@ -284,6 +284,8 @@ class BeszelConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 data = {**self._validated_data, **selection}
                 title = urlsplit(data[CONF_URL]).hostname or "Beszel API"
+                # Another setup dialog may have completed during selection.
+                self._async_abort_entries_match({CONF_URL: data[CONF_URL]})
                 return self.async_create_entry(title=title, data=data)
         return self.async_show_form(
             step_id="systems",

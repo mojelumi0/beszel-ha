@@ -99,6 +99,24 @@ def _network_interface_details(stats_data, rate_index, total_index):
     return details
 
 
+def _current_temperature(system, info):
+    """Reject missing readings and zero-filled snapshots, preserving real zeroes."""
+    value = info.get("dt")
+    if not _is_number(value) or not isfinite(value):
+        return None
+    if value == 0:
+        if getattr(system, "status", None) != "up":
+            return None
+        # A live system can genuinely report 0 °C. Ignore an empty snapshot
+        # only when no other current activity or uptime corroborates it.
+        if not any(
+            _is_number(info.get(key)) and isfinite(info[key]) and info[key] > 0
+            for key in ("u", "cpu", "mp", "dp", "bb")
+        ):
+            return None
+    return value
+
+
 def _build_system_sensors(coordinator, system, stats_data):
     """Build all currently supported sensors for one system."""
     entities = [
@@ -119,7 +137,7 @@ def _build_system_sensors(coordinator, system, stats_data):
 
     raw_system_info = getattr(system, "info", None)
     system_info = raw_system_info if isinstance(raw_system_info, dict) else {}
-    if _is_number(system_info.get("dt")):
+    if _current_temperature(system, system_info) is not None:
         entities.append(BeszelTemperatureSensor(coordinator, system))
 
     if _swap_gib(system_stats) is not None:
@@ -1115,12 +1133,11 @@ class BeszelTemperatureSensor(BeszelBaseSensor):
     def available(self):
         if not super().available:
             return False
-        temperature = self.system_info.get("dt")
-        return _is_number(temperature)
+        return self.native_value is not None
 
     @property
     def native_value(self):
-        return self.system_info.get("dt")
+        return _current_temperature(self.system, self.system_info)
 
     @property
     def device_class(self):

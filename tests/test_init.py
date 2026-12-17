@@ -6,12 +6,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.helpers import update_coordinator
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.beszel_api import (
     _async_fetch_all_system_stats,
     _async_fetch_smart_devices,
     _async_fetch_system_stats,
+    async_setup_entry,
     async_unload_entry,
 )
 from custom_components.beszel_api.api import (
@@ -120,3 +122,32 @@ async def test_unload_awaits_shutdown_and_closes_client(hass) -> None:
     hub_coordinator.async_shutdown.assert_awaited_once_with()
     client.close.assert_called_once_with()
     assert entry.entry_id not in hass.data[DOMAIN]
+
+
+@pytest.mark.parametrize("index", [0, 1], ids=["systems", "hub"])
+async def test_unreachable_hub_uses_supported_exception(index):
+    """Only transport failures should receive the quieter HA log level."""
+    hass = _executor_hass()
+    hass.data = {}
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    entry = MockConfigEntry(domain=DOMAIN, data={"url": "https://beszel.example"})
+    with (
+        patch("custom_components.beszel_api.BeszelApiClient") as client,
+        patch("custom_components.beszel_api.BeszelUpdateApi") as api,
+        patch("custom_components.beszel_api.DataUpdateCoordinator") as coordinator,
+    ):
+        coordinator.return_value.async_config_entry_first_refresh = AsyncMock()
+        coordinator.return_value.async_refresh = AsyncMock()
+        await async_setup_entry(hass, entry)
+        refresh = coordinator.call_args_list[index].kwargs["update_method"]
+        request = (client.return_value.get_systems, api.return_value.get_update_info)[index]
+        request.side_effect = BeszelCannotConnect()
+        expected = getattr(
+            update_coordinator, "UpdateFailedUnreachable", update_coordinator.UpdateFailed
+        )
+        with pytest.raises(expected):
+            await refresh()
+        request.side_effect = BeszelApiError("bad response")
+        with pytest.raises(update_coordinator.UpdateFailed) as exc:
+            await refresh()
+        assert type(exc.value) is update_coordinator.UpdateFailed

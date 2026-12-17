@@ -198,3 +198,38 @@ async def test_options_selection_through_homeassistant_flow_manager(hass):
     assert result["type"] is data_entry_flow.FlowResultType.CREATE_ENTRY
     assert entry.data[CONF_SYSTEM_SELECTION] == "all"
     assert entry.data[CONF_SYSTEM_IDS] == []
+
+
+async def test_two_setup_dialogs_cannot_create_duplicate_hubs(hass):
+    """Both dialogs pass validation before either saves its selection."""
+    manager = hass.config_entries.flow
+    with (
+        patch(
+            "custom_components.beszel_api.config_flow.BeszelApiClient.get_systems",
+            return_value=[SimpleNamespace(id="system-1", name="Server")],
+        ),
+        patch("custom_components.beszel_api.config_flow.BeszelApiClient.close"),
+        patch("custom_components.beszel_api.async_setup_entry", return_value=True),
+    ):
+        dialogs = []
+        for suffix in ("", "/"):
+            flow = await manager.async_init(
+                DOMAIN, context={"source": config_entries.SOURCE_USER}
+            )
+            selection = await manager.async_configure(
+                flow["flow_id"], {**ENTRY_DATA, CONF_URL: ENTRY_DATA[CONF_URL] + suffix}
+            )
+            assert selection["step_id"] == "systems"
+            dialogs.append(selection["flow_id"])
+
+        first = await manager.async_configure(dialogs[0], {CONF_SYSTEM_SELECTION: "all"})
+        second = await manager.async_configure(
+            dialogs[1],
+            {CONF_SYSTEM_SELECTION: "selected", CONF_SYSTEM_IDS: ["system-1"]},
+        )
+        await hass.async_block_till_done()
+
+    assert first["type"] is data_entry_flow.FlowResultType.CREATE_ENTRY
+    assert second["type"] is data_entry_flow.FlowResultType.ABORT
+    assert second["reason"] == "already_configured"
+    assert hass.config_entries.async_entries(DOMAIN) == [first["result"]]

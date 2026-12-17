@@ -134,6 +134,19 @@ the selection list by ID while absent from the Hub response.
 The selection controls Home Assistant monitoring. To restrict the account's
 access itself, assign only the desired systems to that user in Beszel.
 
+### Removing a system from Home Assistant
+
+After deleting a system in Beszel, wait for a successful refresh. Open the
+device under **Settings > Devices & services > Devices** and choose **Delete**
+from its menu. Home Assistant asks the Hub for the full list visible to the
+configured account, including offline and deselected systems. The integration
+blocks removal if the system is still listed or the check fails. The Hub
+device itself is protected.
+
+Nothing is deleted automatically. Losing account access can also hide a
+system, so confirm that it was deleted in Beszel before removing the device.
+To pause monitoring without removing registry entries, change the selection.
+
 ## Available entities
 
 Each Beszel system becomes a Home Assistant device. Entity IDs are based on the system name in Beszel. A system called `homeserver`, for example, normally creates `sensor.homeserver_cpu`, `sensor.homeserver_ram`, and `binary_sensor.homeserver_status`.
@@ -161,7 +174,7 @@ These entities appear only when the Beszel Hub or Agent reports the correspondin
 |---|---:|---|
 | GPU | `%` | One per GPU, with VRAM, power, package power, and engine usage attributes |
 | SWAP | `%` | Includes used and total swap attributes |
-| Temperature | `°C` | Main temperature with named temperature zones as attributes |
+| Temperature | `°C` | Main temperature with named temperature zones as attributes. Zero readings require an online system with positive uptime or other current activity. |
 | Additional disks | `%` / `GiB` | Usage, total size, and supported I/O details for additional mounted filesystems |
 | ZFS pool | `%` | One diagnostic usage sensor plus a problem binary sensor per pool, with health, capacity, and I/O attributes |
 | S.M.A.R.T. | problem/ok | Disk health, temperature, capacity, lifetime, and selected failure attributes |
