@@ -39,6 +39,7 @@ from custom_components.beszel_api.sensor import (
     BeszelServiceCountSensor,
     BeszelTemperatureSensor,
     BeszelZFSPoolSensor,
+    _build_system_sensors,
 )
 from custom_components.beszel_api.sensor import (
     async_setup_entry as async_setup_sensor_entry,
@@ -729,3 +730,28 @@ def test_smart_unknown_is_not_reported_as_a_problem() -> None:
 
     assert sensor.available is True
     assert sensor.is_on is None
+
+
+def test_zero_temperature_placeholders_and_recovery() -> None:
+    """A paused or empty snapshot cannot create a fake reading."""
+    system = _system(status="paused", info={"dt": 0})
+    coordinator = _coordinator(system, {"t": {"old": 38}})
+
+    def temperatures():
+        return [
+            entity
+            for entity in _build_system_sensors(coordinator, system, coordinator.data["stats"])
+            if isinstance(entity, BeszelTemperatureSensor)
+        ]
+
+    assert not temperatures()
+    system.status = "up"
+    system.info = {"dt": 0, "cpu": 0, "mp": 0, "dp": 0, "u": 0}
+    assert not temperatures()
+    system.info["u"] = 120
+    sensor, = temperatures()
+    assert sensor.available and sensor.native_value == 0
+    system.info["u"] = 0
+    assert not sensor.available and sensor.native_value is None
+    system.info["dt"] = -2
+    assert sensor.available and sensor.native_value == -2

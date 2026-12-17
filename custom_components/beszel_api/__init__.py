@@ -8,7 +8,9 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -20,12 +22,16 @@ from .api import (
 )
 from .const import (
     CONF_PASSWORD,
+    CONF_SYSTEM_IDS,
+    CONF_SYSTEM_SELECTION,
     CONF_UPDATE_INTERVAL,
     CONF_URL,
     CONF_USERNAME,
     CONF_VERIFY_SSL,
     DOMAIN,
     LOGGER,
+    SYSTEM_SELECTION_ALL,
+    SYSTEM_SELECTION_SELECTED,
 )
 
 try:
@@ -34,6 +40,18 @@ except ImportError:  # Home Assistant before 2026.12
     UpdateFailedUnreachable = UpdateFailed
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.UPDATE]
+
+
+def _filter_systems(systems: list[Any], data: dict[str, Any]) -> list[Any]:
+    """Legacy entries monitor all systems; explicit selections use stable IDs."""
+    mode = data.get(CONF_SYSTEM_SELECTION, SYSTEM_SELECTION_ALL)
+    if mode == SYSTEM_SELECTION_ALL:
+        return systems
+    selected = data.get(CONF_SYSTEM_IDS, [])
+    if mode != SYSTEM_SELECTION_SELECTED or not isinstance(selected, list):
+        return []
+    selected_ids = {value for value in selected if isinstance(value, str)}
+    return [system for system in systems if getattr(system, "id", None) in selected_ids]
 
 
 def _system_is_online(system: Any) -> bool:
@@ -120,7 +138,9 @@ async def async_setup_entry(hass, entry: ConfigEntry) -> bool:
     async def async_update_data() -> dict[str, Any]:
         """Fetch systems, current statistics, and S.M.A.R.T. data."""
         try:
-            systems = await hass.async_add_executor_job(client.get_systems)
+            systems = _filter_systems(
+                await hass.async_add_executor_job(client.get_systems), entry.data
+            )
 
             # A valid restricted account may currently have no assigned
             # systems. Treat that as an empty result, not an auth failure.
@@ -137,9 +157,10 @@ async def async_setup_entry(hass, entry: ConfigEntry) -> bool:
             stats_data, all_smart = await asyncio.gather(stats_task, smart_task)
 
             smart_devices: dict[str, list[dict[str, Any]]] = {}
+            monitored_ids = {system.id for system in systems}
             for device in all_smart:
                 system_id = getattr(device, "system", None)
-                if not system_id:
+                if system_id not in monitored_ids:
                     continue
                 smart_devices.setdefault(system_id, []).append(
                     {
@@ -230,6 +251,33 @@ async def async_setup_entry(hass, entry: ConfigEntry) -> bool:
 
     LOGGER.debug("Successfully set up Beszel platforms for entry %s", entry.entry_id)
     return True
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: ConfigEntry, device_entry: DeviceEntry
+) -> bool:
+    """Allow manual removal only after checking the unfiltered Hub inventory."""
+    ids = {value for domain, value in device_entry.identifiers if domain == DOMAIN}
+    if len(ids) != 1 or entry.entry_id in ids or not all(ids):
+        return False
+
+    runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if not runtime or not runtime["coordinator"].last_update_success:
+        return False
+
+    # A missing system in coordinator data could simply be deselected.
+    try:
+        systems = await hass.async_add_executor_job(runtime["client"].get_systems)
+    except BeszelApiError:
+        return False
+
+    if not isinstance(systems, list):
+        return False
+    for system in systems:
+        system_id = getattr(system, "id", None)
+        if not isinstance(system_id, str) or not system_id or system_id in ids:
+            return False
+    return hass.data.get(DOMAIN, {}).get(entry.entry_id) is runtime
 
 
 async def async_unload_entry(hass, entry: ConfigEntry) -> bool:

@@ -113,7 +113,39 @@ The setup form asks for:
 | Verify SSL | Verify the HTTPS certificate; leave enabled for trusted certificates |
 
 > [!TIP]
-> Create a dedicated Beszel user for Home Assistant and give it access only to the systems you want to expose. The integration automatically adds every system visible to that account.
+> Create a dedicated Beszel user for Home Assistant and give it access only to the desired systems. By default, the integration monitors every system visible to that account. Choose Selected systems during setup or in the integration options to monitor a specific subset.
+
+### Choosing monitored systems
+
+After validating the connection, choose **All systems** (the default) or
+**Selected systems** and select one or more systems from the list. System names
+and stable IDs distinguish machines with the same name; offline systems can be
+selected too. All systems automatically includes systems added later. Selected
+systems only monitors the saved IDs, even when a system is renamed.
+
+To change the selection, open **Settings > Devices & services > Beszel API >
+Configure**, submit the connection settings, then update the system selection.
+Existing installations without selection settings continue to monitor all
+systems. Changes take effect after the integration reloads. Deselecting a system
+does not delete its entity registry entries; these remain unavailable and reuse
+their existing IDs when selected again. Previously selected systems remain in
+the selection list by ID while absent from the Hub response.
+
+The selection controls Home Assistant monitoring. To restrict the account's
+access itself, assign only the desired systems to that user in Beszel.
+
+### Removing a system from Home Assistant
+
+After deleting a system in Beszel, wait for a successful refresh. Open the
+device under **Settings > Devices & services > Devices** and choose **Delete**
+from its menu. Home Assistant asks the Hub for the full list visible to the
+configured account, including offline and deselected systems. The integration
+blocks removal if the system is still listed or the check fails. The Hub
+device itself is protected.
+
+Nothing is deleted automatically. Losing account access can also hide a
+system, so confirm that it was deleted in Beszel before removing the device.
+To pause monitoring without removing registry entries, change the selection.
 
 ## Available entities
 
@@ -142,7 +174,7 @@ These entities appear only when the Beszel Hub or Agent reports the correspondin
 |---|---:|---|
 | GPU | `%` | One per GPU, with VRAM, power, package power, and engine usage attributes |
 | SWAP | `%` | Includes used and total swap attributes |
-| Temperature | `°C` | Main temperature with named temperature zones as attributes |
+| Temperature | `°C` | Main temperature with named temperature zones as attributes. Zero readings require an online system with positive uptime or other current activity. |
 | Additional disks | `%` / `GiB` | Usage, total size, and supported I/O details for additional mounted filesystems |
 | ZFS pool | `%` | One diagnostic usage sensor plus a problem binary sensor per pool, with health, capacity, and I/O attributes |
 | S.M.A.R.T. | problem/ok | Disk health, temperature, capacity, lifetime, and selected failure attributes |
